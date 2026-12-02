@@ -1,12 +1,7 @@
 import Kairos, { KairosSchedule, KairosScheduleOptions } from '@freshworks-jaya/kairos-api';
 import { Event, ProductEventPayload, ProductEventData, ModelProperties } from '@freshworks-jaya/marketplace-models';
 import { ActionExecutor } from './ActionExecutor';
-import {
-  AnyJson,
-  Api,
-  CustomPlaceholdersMap,
-  Rule
-} from './models/rule';
+import { AnyJson, Api, CustomPlaceholdersMap, JsonMap, Rule } from './models/rule';
 import { RuleProcessor } from './RuleProcessor';
 import {
   KairosCredentials,
@@ -50,9 +45,23 @@ export class TimerRuleEngine {
     return productEventData.conversation || productEventData.message;
   }
 
+  public static conversationArmSnapshot(productEventData: ProductEventData): {
+    assigned_agent_id_at_arm: string | undefined;
+    conversation_id: string | undefined;
+    status_at_arm: string | undefined;
+  } {
+    const model = this.getModelProperties(productEventData);
+    return {
+      assigned_agent_id_at_arm: model?.assigned_agent_id ?? undefined,
+      conversation_id: model?.conversation_id,
+      status_at_arm: model?.status,
+    };
+  }
+
   /**
    * Trigger creation of timers for incoming event.
    */
+  // eslint-disable-next-line complexity
   public static async triggerTimers(
     payload: ProductEventPayload,
     rules: Rule[],
@@ -87,6 +96,23 @@ export class TimerRuleEngine {
         } catch (err) {
           console.log({ s: 'ScheduleCheckError', ts: Date.now() });
         }
+
+        if (existingSchedule) {
+          await Utils.log(
+            payload,
+            integrations,
+            APITraceCodes.CREATE_SCHEDULE_SKIPPED_EXISTING,
+            {
+              conversation_id: modelProperties.conversation_id,
+              existing_scheduled_time: existingSchedule.scheduled_time,
+              jobId: jobId,
+              rule_alias: rule.ruleAlias ?? null,
+              rule_index: ruleIndex,
+            },
+            LogSeverity.NOTICE,
+          );
+        }
+
         // If there are no existing schedules, create schedule object
         // and push it into the schedules array for bulk scheduling later.
 
@@ -110,6 +136,23 @@ export class TimerRuleEngine {
 
           // encoded data is sent to make sure that translatetions are not corrupted by Kairos API
           const encodedPayload = Buffer.from(JSON.stringify(originalPayload)).toString('base64');
+
+          if (options.enableLogger) {
+            await Utils.log(
+              payload,
+              integrations,
+              APITraceCodes.CREATE_SCHEDULE_ARM_CONTEXT,
+              {
+                ...this.conversationArmSnapshot(payload.data),
+                jobId: jobId,
+                rule_alias: rule.ruleAlias ?? null,
+                rule_index: ruleIndex,
+                timer_value: rule.timerValue,
+                trigger_event: payload.event,
+              } as JsonMap,
+              LogSeverity.DEBUG,
+            );
+          }
 
           schedulesToCreate = [
             ...schedulesToCreate,
@@ -212,24 +255,38 @@ export class TimerRuleEngine {
       timerRule = rules[externalEventPayload.data.ruleIndex];
     }
 
-
     let originalPayload = {} as ProductEventPayload;
 
     // Decode and parse the originalPayload. Handle the case where the originalPayload is object,
     // but app update has happened before schedule execution.
-    const encodedData = typeof externalEventPayload.data.originalPayload === 'string'
-      ? externalEventPayload.data.originalPayload
-      : externalEventPayload.data.originalPayload?.encodedData;
+    const encodedData =
+      typeof externalEventPayload.data.originalPayload === 'string'
+        ? externalEventPayload.data.originalPayload
+        : externalEventPayload.data.originalPayload?.encodedData;
 
     if (encodedData) {
       const data = Buffer.from(encodedData, 'base64').toString();
       originalPayload = JSON.parse(data) as ProductEventPayload;
     }
 
-
     // Execute actions
     if (timerRule && Array.isArray(timerRule.actions)) {
-      return ActionExecutor.handleActions(
+      await Utils.log(
+        externalEventPayload as unknown as ProductEventPayload,
+        integrations,
+        APITraceCodes.TIMER_EXECUTE_CONTEXT,
+        {
+          ...this.conversationArmSnapshot(originalPayload.data),
+          action_types: timerRule.actions.map((action) => action.type),
+          armed_at_event: originalPayload.event,
+          jobId: externalEventPayload.data.jobId,
+          rule_alias: externalEventPayload.data.ruleAlias ?? null,
+          rule_index: externalEventPayload.data.ruleIndex,
+        } as JsonMap,
+        LogSeverity.NOTICE,
+      );
+
+      const actionResult = await ActionExecutor.handleActions(
         integrations,
         timerRule.actions,
         originalPayload,
@@ -237,6 +294,22 @@ export class TimerRuleEngine {
         customPlaceholders,
         options,
       );
+
+      if (options.enableLogger) {
+        await Utils.log(
+          externalEventPayload as unknown as ProductEventPayload,
+          integrations,
+          APITraceCodes.TIMER_EXECUTE_COMPLETED,
+          {
+            jobId: externalEventPayload.data.jobId,
+            rule_alias: externalEventPayload.data.ruleAlias ?? null,
+            rule_index: externalEventPayload.data.ruleIndex,
+          },
+          LogSeverity.DEBUG,
+        );
+      }
+
+      return actionResult;
     }
   }
 
@@ -249,8 +322,27 @@ export class TimerRuleEngine {
     externalEventUrl: string,
     kairosCredentials: KairosCredentials,
     integrations: Integrations,
+    options: RuleEngineOptions,
   ): Promise<void> {
     const modelProperties = payload.data.conversation || payload.data.message;
+    const enabledTimerRulesWithInvalidators = rules.filter(
+      (rule) => rule.isEnabled && rule.isTimer && rule.invalidators,
+    );
+
+    if (options.enableLogger) {
+      await Utils.log(
+        payload,
+        integrations,
+        APITraceCodes.INVALIDATE_TIMER_ATTEMPT,
+        {
+          conversation_id: modelProperties.conversation_id,
+          enabled_timer_rules_with_invalidators: enabledTimerRulesWithInvalidators.length,
+          event: payload.event,
+          status: modelProperties.status,
+        },
+        LogSeverity.DEBUG,
+      );
+    }
 
     const jobsToDelete = rules.reduce((jobIds: string[], rule, ruleIndex) => {
       let isMatch = false;
@@ -261,16 +353,44 @@ export class TimerRuleEngine {
 
       if (isMatch) {
         const ruleIdentifier = rule.ruleAlias ? rule.ruleAlias : ruleIndex;
-        jobIds.push(`${modelProperties.app_id}_${modelProperties.conversation_id}_${ruleIdentifier}`);
+        const jobId = `${modelProperties.app_id}_${modelProperties.conversation_id}_${ruleIdentifier}`;
+        jobIds.push(jobId);
+        void Utils.log(
+          payload,
+          integrations,
+          APITraceCodes.INVALIDATE_RULE_MATCHED,
+          {
+            conversation_id: modelProperties.conversation_id,
+            jobId: jobId,
+            rule_alias: rule.ruleAlias ?? null,
+            rule_index: ruleIndex,
+          },
+          LogSeverity.NOTICE,
+        );
       }
       return jobIds;
     }, []);
 
+    if (
+      options.enableLogger &&
+      enabledTimerRulesWithInvalidators.length > 0 &&
+      jobsToDelete.length === 0
+    ) {
+      await Utils.log(
+        payload,
+        integrations,
+        APITraceCodes.INVALIDATE_NONE_MATCHED,
+        {
+          conversation_id: modelProperties.conversation_id,
+          event: payload.event,
+        },
+        LogSeverity.NOTICE,
+      );
+    }
+
     if (jobsToDelete && jobsToDelete.length) {
       const scheduler = new Kairos(kairosCredentials);
-      if (
-        RuleProcessor.isTriggerConditionMatching(payload.event, payload.data, assignmentConditions)
-      ) {
+      if (RuleProcessor.isTriggerConditionMatching(payload.event, payload.data, assignmentConditions)) {
         // Current event is IntelliAssign assigns an Agent, or assignment rule assigns an Agent or group schedule to cancel it after 3 seconds
         const createScheduleJobId = `${modelProperties.app_id}_${modelProperties.conversation_id}_delay_invalidation`;
         const scheduledTime = this.addSeconds(new Date(), 3).toISOString();
@@ -294,6 +414,7 @@ export class TimerRuleEngine {
                 integrations,
                 APITraceCodes.DELAY_SCHEDULE_CREATION,
                 {
+                  cancellation_path: 'delayed_3s',
                   createScheduleJobId,
                   jobId: jobsToDelete,
                 },
@@ -326,6 +447,7 @@ export class TimerRuleEngine {
               integrations,
               APITraceCodes.INVALIDATE_SCHEDULE_SUCCESS,
               {
+                cancellation_path: 'immediate',
                 jobId: jobsToDelete,
               },
               LogSeverity.NOTICE,
