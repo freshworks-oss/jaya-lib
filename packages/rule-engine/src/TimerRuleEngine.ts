@@ -45,15 +45,6 @@ export class TimerRuleEngine {
     return productEventData.conversation || productEventData.message;
   }
 
-  public static parseConversationIdFromJobId(jobId: string): string | undefined {
-    const firstUnderscore = jobId.indexOf('_');
-    const lastUnderscore = jobId.lastIndexOf('_');
-    if (firstUnderscore > 0 && lastUnderscore > firstUnderscore) {
-      return jobId.substring(firstUnderscore + 1, lastUnderscore);
-    }
-    return undefined;
-  }
-
   public static conversationArmSnapshot(productEventData: ProductEventData): {
     assigned_agent_id_at_arm: string | undefined;
     conversation_id: string | undefined;

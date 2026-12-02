@@ -914,11 +914,5 @@ describe('TimerRuleEngine test', () => {
       assert.isFalse(createStub.called);
     });
 
-    it('parses conversation_id from job id', () => {
-      assert.equal(
-        TimerRuleEngine.parseConversationIdFromJobId('896905834606006_1162979810778531_rule-A'),
-        '1162979810778531',
-      );
-    });
   });
 });
