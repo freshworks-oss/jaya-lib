@@ -49,7 +49,14 @@ export class RuleEngine {
   ): Promise<void> {
     if (options.isSchedulerEnabled && kairosCredentials) {
       // Invalidate existing schedules and process all timer rules.
-      await TimerRuleEngine.invalidateTimers(payload, rules, externalEventUrl, kairosCredentials, integrations);
+      await TimerRuleEngine.invalidateTimers(
+        payload,
+        rules,
+        externalEventUrl,
+        kairosCredentials,
+        integrations,
+        options,
+      );
       await TimerRuleEngine.triggerTimers(payload, rules, externalEventUrl, kairosCredentials, integrations, options);
     }
 

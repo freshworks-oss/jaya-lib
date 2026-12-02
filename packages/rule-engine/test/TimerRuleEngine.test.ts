@@ -10,7 +10,7 @@ import ruleConfig from '../src/RuleConfig';
 import recommendedPlugins from '../src/recommended/index';
 import { ActionExecutor } from '../src/ActionExecutor';
 import { AxiosPromise } from 'axios';
-import { Integrations } from '../src/models/rule-engine';
+import { Integrations, RuleEngineOptions } from '../src/models/rule-engine';
 import { RequestProxy } from '@freshworks-jaya/marketplace-models';
 import { Utils } from '../src/Utils';
 import { APITraceCodes } from '../src/models/error-codes';
@@ -109,6 +109,13 @@ describe('TimerRuleEngine test', () => {
     freshchatv1: {
       url: 'https://api.freshchat.com/app/services/app/v1',
     },
+  };
+
+  const defaultRuleEngineOptions: RuleEngineOptions = {
+    enableLogger: false,
+    isSchedulerEnabled: true,
+    isUseStaticIP: false,
+    maxProductEventDelay: 30000,
   };
 
   describe('invalidateTimers', () => {
@@ -227,6 +234,7 @@ describe('TimerRuleEngine test', () => {
           featureFlags:{},
           timezoneOffset: -330,
         },
+        defaultRuleEngineOptions,
       );
 
       assert.isFalse(spy.called);
@@ -265,6 +273,7 @@ describe('TimerRuleEngine test', () => {
           featureFlags:{},
           timezoneOffset: -330,
         },
+        defaultRuleEngineOptions,
       );
 
       assert.isFalse(spy.called);
@@ -303,6 +312,7 @@ describe('TimerRuleEngine test', () => {
           featureFlags:{},
           timezoneOffset: -330,
         },
+        defaultRuleEngineOptions,
       );
 
       assert.isFalse(spy.called);
@@ -341,6 +351,7 @@ describe('TimerRuleEngine test', () => {
           featureFlags:{},
           timezoneOffset: -330,
         },
+        defaultRuleEngineOptions,
       );
 
       assert.isFalse(spy.called);
@@ -379,6 +390,7 @@ describe('TimerRuleEngine test', () => {
           featureFlags:{},
           timezoneOffset: -330,
         },
+        defaultRuleEngineOptions,
       );
 
       assert.isTrue(stub.called);
@@ -418,6 +430,7 @@ describe('TimerRuleEngine test', () => {
           featureFlags:{},
             timezoneOffset: -330,
           },
+          defaultRuleEngineOptions,
         );
       } catch (err) {
         assert('caught the exception thrown by invalidateTimers');
@@ -791,6 +804,13 @@ describe('TimerRuleEngine test', () => {
       timezoneOffset: -330,
     } as Integrations;
 
+    const pilotLogOptions: RuleEngineOptions = {
+      enableLogger: true,
+      isSchedulerEnabled: true,
+      isUseStaticIP: false,
+      maxProductEventDelay: 30000,
+    };
+
     const ruleWithInvalidatorsMatching = {
       name: 'Timer rule',
       isEnabled: true,
@@ -837,11 +857,30 @@ describe('TimerRuleEngine test', () => {
         'external event url',
         { token: 't', url: 'u', group: 'g' },
         baseIntegrations,
+        pilotLogOptions,
       );
 
       const codes = (Utils.log as sinon.SinonStub).getCalls().map((call) => call.args[2]);
       assert.include(codes, APITraceCodes.INVALIDATE_TIMER_ATTEMPT);
       assert.include(codes, APITraceCodes.INVALIDATE_NONE_MATCHED);
+    });
+
+    it('does not log INVALIDATE_TIMER_ATTEMPT or INVALIDATE_NONE_MATCHED when enableLogger is false', async () => {
+      sandbox.stub(Kairos.prototype, 'bulkDeleteSchedules').resolves();
+      (Utils.log as sinon.SinonStub).resetHistory();
+
+      await TimerRuleEngine.invalidateTimers(
+        productEventPayload as any as ProductEventPayload,
+        [ruleWithInvalidatorsNotMatching] as any as Rule[],
+        'external event url',
+        { token: 't', url: 'u', group: 'g' },
+        baseIntegrations,
+        defaultRuleEngineOptions,
+      );
+
+      const codes = (Utils.log as sinon.SinonStub).getCalls().map((call) => call.args[2]);
+      assert.notInclude(codes, APITraceCodes.INVALIDATE_TIMER_ATTEMPT);
+      assert.notInclude(codes, APITraceCodes.INVALIDATE_NONE_MATCHED);
     });
 
     it('logs INVALIDATE_RULE_MATCHED when invalidators match', async () => {
@@ -853,6 +892,7 @@ describe('TimerRuleEngine test', () => {
         'external event url',
         { token: 't', url: 'u', group: 'g' },
         baseIntegrations,
+        defaultRuleEngineOptions,
       );
 
       const codes = (Utils.log as sinon.SinonStub).getCalls().map((call) => call.args[2]);

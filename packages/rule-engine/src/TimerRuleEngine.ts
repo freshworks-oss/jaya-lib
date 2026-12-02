@@ -321,24 +321,27 @@ export class TimerRuleEngine {
     externalEventUrl: string,
     kairosCredentials: KairosCredentials,
     integrations: Integrations,
+    options: RuleEngineOptions,
   ): Promise<void> {
     const modelProperties = payload.data.conversation || payload.data.message;
     const enabledTimerRulesWithInvalidators = rules.filter(
       (rule) => rule.isEnabled && rule.isTimer && rule.invalidators,
     );
 
-    await Utils.log(
-      payload,
-      integrations,
-      APITraceCodes.INVALIDATE_TIMER_ATTEMPT,
-      {
-        conversation_id: modelProperties.conversation_id,
-        enabled_timer_rules_with_invalidators: enabledTimerRulesWithInvalidators.length,
-        event: payload.event,
-        status: modelProperties.status,
-      },
-      LogSeverity.DEBUG,
-    );
+    if (options.enableLogger) {
+      await Utils.log(
+        payload,
+        integrations,
+        APITraceCodes.INVALIDATE_TIMER_ATTEMPT,
+        {
+          conversation_id: modelProperties.conversation_id,
+          enabled_timer_rules_with_invalidators: enabledTimerRulesWithInvalidators.length,
+          event: payload.event,
+          status: modelProperties.status,
+        },
+        LogSeverity.DEBUG,
+      );
+    }
 
     const jobsToDelete = rules.reduce((jobIds: string[], rule, ruleIndex) => {
       let isMatch = false;
@@ -367,7 +370,11 @@ export class TimerRuleEngine {
       return jobIds;
     }, []);
 
-    if (enabledTimerRulesWithInvalidators.length > 0 && jobsToDelete.length === 0) {
+    if (
+      options.enableLogger &&
+      enabledTimerRulesWithInvalidators.length > 0 &&
+      jobsToDelete.length === 0
+    ) {
       await Utils.log(
         payload,
         integrations,
