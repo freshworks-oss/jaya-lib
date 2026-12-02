@@ -104,7 +104,7 @@ export class TimerRuleEngine {
             {
               conversation_id: modelProperties.conversation_id,
               existing_scheduled_time: existingSchedule.scheduled_time,
-              job_id: jobId,
+              jobId: jobId,
               rule_alias: rule.ruleAlias ?? null,
               rule_index: ruleIndex,
             },
@@ -143,7 +143,7 @@ export class TimerRuleEngine {
               APITraceCodes.CREATE_SCHEDULE_ARM_CONTEXT,
               {
                 ...this.conversationArmSnapshot(payload.data),
-                job_id: jobId,
+                jobId: jobId,
                 rule_alias: rule.ruleAlias ?? null,
                 rule_index: ruleIndex,
                 timer_value: rule.timerValue,
@@ -278,7 +278,7 @@ export class TimerRuleEngine {
           ...this.conversationArmSnapshot(originalPayload.data),
           action_types: timerRule.actions.map((action) => action.type),
           armed_at_event: originalPayload.event,
-          job_id: externalEventPayload.data.jobId,
+          jobId: externalEventPayload.data.jobId,
           rule_alias: externalEventPayload.data.ruleAlias ?? null,
           rule_index: externalEventPayload.data.ruleIndex,
         } as JsonMap,
@@ -300,7 +300,7 @@ export class TimerRuleEngine {
           integrations,
           APITraceCodes.TIMER_EXECUTE_COMPLETED,
           {
-            job_id: externalEventPayload.data.jobId,
+            jobId: externalEventPayload.data.jobId,
             rule_alias: externalEventPayload.data.ruleAlias ?? null,
             rule_index: externalEventPayload.data.ruleIndex,
           },
@@ -357,7 +357,7 @@ export class TimerRuleEngine {
           APITraceCodes.INVALIDATE_RULE_MATCHED,
           {
             conversation_id: modelProperties.conversation_id,
-            job_id: jobId,
+            jobId: jobId,
             rule_alias: rule.ruleAlias ?? null,
             rule_index: ruleIndex,
           },
@@ -408,7 +408,7 @@ export class TimerRuleEngine {
                 {
                   cancellation_path: 'delayed_3s',
                   createScheduleJobId,
-                  job_id: jobsToDelete,
+                  jobId: jobsToDelete,
                 },
                 LogSeverity.NOTICE,
               );
@@ -440,7 +440,7 @@ export class TimerRuleEngine {
               APITraceCodes.INVALIDATE_SCHEDULE_SUCCESS,
               {
                 cancellation_path: 'immediate',
-                job_id: jobsToDelete,
+                jobId: jobsToDelete,
               },
               LogSeverity.NOTICE,
             );
