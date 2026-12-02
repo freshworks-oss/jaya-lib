@@ -47,8 +47,11 @@ export class RuleEngine {
     integrations: Integrations,
     kairosCredentials?: KairosCredentials,
   ): Promise<void> {
+    const eventStart = Date.now();
+    console.log({ s: 'EventReceived', ts: eventStart });
     if (options.isSchedulerEnabled && kairosCredentials) {
       // Invalidate existing schedules and process all timer rules.
+      console.log({ s: 'ScheduleInvalidationStart', ts: Date.now() });
       await TimerRuleEngine.invalidateTimers(
         payload,
         rules,
@@ -57,11 +60,13 @@ export class RuleEngine {
         integrations,
         options,
       );
+      console.log({ s: 'ScheduleCreationStart', ts: Date.now() });
       await TimerRuleEngine.triggerTimers(payload, rules, externalEventUrl, kairosCredentials, integrations, options);
     }
 
     // Process regular rules and get the actions of the first matching rule.
     try {
+      console.log({ s: 'CheckFirstMatchingRuleStart', ts: Date.now() });
       const firstMatchingRule = await RuleProcessor.getFirstMatchingRule(
         payload.event,
         payload.data,
@@ -87,6 +92,7 @@ export class RuleEngine {
       }
       throw err; // Rethrow the error to be handled by the caller.
     }
+    console.log({ s: 'EventProcessingEnd', ts: Date.now(), d: Date.now() - eventStart });
   }
 
   async processExternalEvent(

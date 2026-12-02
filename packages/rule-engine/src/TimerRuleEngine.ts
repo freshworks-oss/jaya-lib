@@ -70,6 +70,7 @@ export class TimerRuleEngine {
     integrations: Integrations,
     options: RuleEngineOptions,
   ): Promise<void> {
+    console.log({ s: 'ScheduleCheckStart', ts: Date.now() });
     let schedulesToCreate: KairosScheduleOptions[] = [];
     const scheduler = new Kairos(kairosCredentials);
 
@@ -93,7 +94,7 @@ export class TimerRuleEngine {
         try {
           existingSchedule = (await scheduler.fetchSchedule(jobId)) as KairosSchedule;
         } catch (err) {
-          // Schedule lookup failed; treat as no existing schedule and continue arming.
+          console.log({ s: 'ScheduleCheckError', ts: Date.now() });
         }
 
         if (existingSchedule) {
