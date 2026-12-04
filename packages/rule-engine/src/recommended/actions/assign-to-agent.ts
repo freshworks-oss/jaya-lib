@@ -23,7 +23,12 @@ export default async (
   const conversationId = modelProperties.conversation_id;
 
   let assignedAgentId = '';
-  let conversationStatus = ConversationStatus.Assigned;
+  // Preserve 'resolved' when assigning an agent to an already-resolved conversation; otherwise the
+  // 'assigned' status makes Freshchat reopen it. Unassign ('-1') is not supported in resolved state.
+  let conversationStatus =
+    actionValue !== '-1' && modelProperties.status === ConversationStatus.Resolved
+      ? ConversationStatus.Resolved
+      : ConversationStatus.Assigned;
 
   if (actionValue === '-2') {
     if (productEventPayload.data.actor.type === ActorType.Agent) {
