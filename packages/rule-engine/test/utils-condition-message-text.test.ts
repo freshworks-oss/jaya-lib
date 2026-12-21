@@ -110,3 +110,61 @@ describe('message-text condition on reopen', () => {
     assert.isTrue(await run(withUserMessage('hello there')));
   });
 });
+
+describe('message-text condition on private note', () => {
+  const integrations = {} as unknown as Integrations;
+  const options = {} as RuleEngineOptions;
+  const privateNote = (text: string) => ({
+    ...userMessage,
+    id: 'private-msg-1',
+    actor_type: ActorType.Agent,
+    message_parts: [{ text: { content: text } }],
+    message_type: MessageType.Private,
+  });
+  const privateNoteEvent = (text: string) =>
+    ({
+      message: { messages: [privateNote(text)] },
+      actor: { type: ActorType.Agent, id: 'agent-1' },
+    } as unknown as ProductEventData);
+
+  const cond = (operator: ConditionOperator, value: string) =>
+    ({ key: ConditionKey.MessageText, operator, value } as Condition);
+
+  const run = async (c: Condition, data: ProductEventData): Promise<boolean> => {
+    try {
+      await messageTextCondition(c, data, integrations, options, 'rule-alias');
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  beforeEach(() => ruleConfig.registerPlugins(recommendedPlugins));
+  afterEach(() => ruleConfig.reset());
+
+  it('reads the private note text on a private-note event', () => {
+    assert.equal(Utils.getConditionMessageText(privateNoteEvent('transfer now')), 'transfer now');
+  });
+
+  it('"contains" matches the private note', async () => {
+    assert.isTrue(await run(cond(ConditionOperator.Contains, 'transfer'), privateNoteEvent('live transfer now')));
+  });
+
+  it('"contains" does not match when the note lacks the phrase', async () => {
+    assert.isFalse(await run(cond(ConditionOperator.Contains, 'transfer'), privateNoteEvent('hello')));
+  });
+
+  it('"does not contain" passes when the note lacks the phrase and rejects when it has it', async () => {
+    const c = cond(ConditionOperator.DoesNotContain, 'transfer');
+    assert.isTrue(await run(c, privateNoteEvent('hello')));
+    assert.isFalse(await run(c, privateNoteEvent('live transfer now')));
+  });
+
+  it('still ignores a private note on non-private events', () => {
+    const data = {
+      conversation: { messages: [userMessage, privateNote('internal')] },
+      actor: { type: ActorType.User, id: 'user-1' },
+    } as unknown as ProductEventData;
+    assert.equal(Utils.getConditionMessageText(data), userMessage.message_parts[0].text.content);
+  });
+});
