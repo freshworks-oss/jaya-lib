@@ -167,9 +167,13 @@ export class Utils {
       ...(productEventData.conversation?.messages || []),
       ...(productEventData.message?.messages || []),
     ];
+    // On a private-note event the note that fired the rule is the text to evaluate; otherwise only normal messages count.
+    const eventMessage = productEventData.message?.messages?.[0];
+    const allowedTypes: MessageType[] =
+      eventMessage?.message_type === MessageType.Private ? [MessageType.Private] : [MessageType.Normal];
     const relevant = messages.filter(
       (message) =>
-        message.message_type === MessageType.Normal &&
+        allowedTypes.includes(message.message_type as MessageType) &&
         !(message as Message & { meta_data?: { isReopen?: boolean } }).meta_data?.isReopen,
     );
     const latest = relevant[relevant.length - 1];
